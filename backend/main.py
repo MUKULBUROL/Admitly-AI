@@ -1,23 +1,23 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 import socketio
+
 from config.settings import get_settings
-from routes import companions, rooms, webrtc, did, recordings
+from routes import admitly, companions, rooms, webrtc, did, recordings
 from websocket.signaling import sio
+from app.db.store import get_store
 
 settings = get_settings()
+get_store(settings.sqlite_db_path).ensure_demo_profile()
 
-app = FastAPI(title="AI Companion API", version="1.0.0")
+app = FastAPI(title="Admitly AI — College Consultant API", version="2.0.0")
 
 allowed_origins = [
     settings.frontend_url,
     "http://localhost:5173",
     "http://localhost:3000",
-    "https://*.vercel.app",
+    "http://127.0.0.1:5173",
 ]
-
-if settings.frontend_url and settings.frontend_url not in allowed_origins:
-    allowed_origins.append(settings.frontend_url)
 
 app.add_middleware(
     CORSMiddleware,
@@ -28,6 +28,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+app.include_router(admitly.router)
 app.include_router(companions.router, prefix="/api/companions", tags=["companions"])
 app.include_router(rooms.router, prefix="/api/video/rooms", tags=["rooms"])
 app.include_router(webrtc.router, prefix="/api/webrtc", tags=["webrtc"])
@@ -36,13 +37,25 @@ app.include_router(recordings.router)
 
 socket_app = socketio.ASGIApp(sio, app)
 
+
 @app.get("/health")
 async def health_check():
-    return {"status": "healthy"}
+    return {
+        "status": "healthy",
+        "app": "Admitly AI",
+        "llm_provider": settings.llm_provider,
+        "groq_configured": settings.has_groq(),
+    }
+
 
 @app.get("/")
 async def root():
-    return {"message": "AI Companion API", "version": "1.0.0"}
+    return {
+        "message": "Admitly AI — AI College Consultant API",
+        "version": "2.0.0",
+        "docs": "/docs",
+    }
+
 
 if __name__ == "__main__":
     import uvicorn

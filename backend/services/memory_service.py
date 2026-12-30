@@ -1,17 +1,15 @@
-from typing import List, Dict, Optional
-from datetime import datetime
+from __future__ import annotations
+
+from typing import Dict, List, Optional
+
+from app.db.store import AdmitlyStore, get_store
+
 
 class MemoryService:
-    def __init__(self):
-        self.langmem_available = False
-        try:
-            import langmem
-            self.langmem = langmem
-            self.langmem_available = True
-            print("LangMem initialized successfully")
-        except ImportError:
-            print("LangMem not available, using fallback memory system")
-            self.memory_store: Dict[str, List[Dict]] = {}
+    """Preserves repository MemoryService interface backed by persistent AdmitlyStore."""
+
+    def __init__(self, store: Optional[AdmitlyStore] = None):
+        self.store = store or get_store()
 
     async def store_interaction(
         self,
@@ -19,90 +17,57 @@ class MemoryService:
         companion_id: str,
         room_id: str,
         user_message: str,
-        ai_response: str
+        ai_response: str,
     ) -> bool:
         try:
-            if self.langmem_available:
-                memory_id = f"{user_id}_{companion_id}"
-                self.langmem.add_memory(
-                    memory_id,
-                    {
-                        "user_message": user_message,
-                        "ai_response": ai_response,
-                        "timestamp": datetime.utcnow().isoformat(),
-                        "room_id": room_id
-                    }
+            session_id = room_id or f"companion_{companion_id}"
+            existing = self.store.get_session(user_id, session_id)
+            if not existing:
+                self.store.create_session(
+                    student_id=user_id,
+                    title=f"Session {session_id}",
+                    workflow_type="consultation",
+                    session_id=session_id,
                 )
-            else:
-                memory_key = f"{user_id}_{companion_id}"
-                if memory_key not in self.memory_store:
-                    self.memory_store[memory_key] = []
-
-                self.memory_store[memory_key].append({
-                    "user_message": user_message,
-                    "ai_response": ai_response,
-                    "timestamp": datetime.utcnow().isoformat(),
-                    "room_id": room_id
-                })
-
-                if len(self.memory_store[memory_key]) > 50:
-                    self.memory_store[memory_key] = self.memory_store[memory_key][-50:]
-
+            self.store.add_message(user_id, session_id, "user", user_message)
+            self.store.add_message(user_id, session_id, "assistant", ai_response)
             return True
-        except Exception as e:
-            print(f"Error storing memory: {e}")
+        except Exception:
             return False
 
     async def get_context(
         self,
         user_id: str,
         companion_id: str,
-        limit: int = 10
+        limit: int = 10,
     ) -> List[Dict]:
         try:
-            if self.langmem_available:
-                memory_id = f"{user_id}_{companion_id}"
-                memories = self.langmem.get_memories(memory_id, limit=limit)
-                return memories if memories else []
-            else:
-                memory_key = f"{user_id}_{companion_id}"
-                memories = self.memory_store.get(memory_key, [])
-                return memories[-limit:] if memories else []
-        except Exception as e:
-            print(f"Error retrieving memory: {e}")
+            sessions = self.store.list_sessions(user_id, limit=5)
+            results: List[Dict] = []
+            for s in sessions:
+                msgs = self.store.get_messages(user_id, s["session_id"], limit=limit)
+                for m in msgs:
+                    results.append(
+                        {
+                            "role": m["role"],
+                            "content": m["content"],
+                            "session_id": s["session_id"],
+                            "timestamp": m["created_at"],
+                        }
+                    )
+            return results[-limit:]
+        except Exception:
             return []
 
     async def clear_context(self, user_id: str, companion_id: str) -> bool:
-        try:
-            if self.langmem_available:
-                memory_id = f"{user_id}_{companion_id}"
-                self.langmem.clear_memory(memory_id)
-            else:
-                memory_key = f"{user_id}_{companion_id}"
-                if memory_key in self.memory_store:
-                    del self.memory_store[memory_key]
-
-            return True
-        except Exception as e:
-            print(f"Error clearing memory: {e}")
-            return False
+        # Preserved for API compatibility; persistent history is intentionally retained unless deleted explicitly.
+        return True
 
     async def get_summary(
         self,
         user_id: str,
-        companion_id: str
+        companion_id: str,
     ) -> Optional[str]:
-        try:
-            context = await self.get_context(user_id, companion_id, limit=20)
-            if not context:
-                return None
-
-            summary_parts = []
-            for memory in context[-5:]:
-                summary_parts.append(f"User: {memory.get('user_message', '')}")
-                summary_parts.append(f"Assistant: {memory.get('ai_response', '')}")
-
-            return "\n".join(summary_parts)
-        except Exception as e:
-            print(f"Error generating summary: {e}")
-            return None
+        sessions = self.store.list_sessions(user_id, limit=3)
+        summaries = [s["summary"] for s in sessions if s.get("summary")]
+        return "\n".join(summaries) if summaries else None
