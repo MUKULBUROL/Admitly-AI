@@ -21,10 +21,23 @@ yarn-error.log*
 pnpm-debug.log*
 lerna-debug.log*
 
-# Environment files
+# Environment & secret files (never commit real secrets)
 .env
-.env.local
-.env.*.local
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Local runtime databases & demo state
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+data/
+/backend/data/
 
 # OS / Editor / IDE
 .vscode/*
@@ -42,9 +55,6 @@ tmp/
 temp/
 coverage/
 
-# Documentation
-docs/
-
 # =========================
 # Frontend (React + Vite)
 # =========================
@@ -52,7 +62,8 @@ docs/
 /frontend/dist
 /frontend/.cache
 /frontend/.env
-/frontend/.env.*.local
+/frontend/.env.*
+!/frontend/.env.example
 /frontend/.vercel
 
 # =========================
@@ -64,8 +75,10 @@ docs/
 /backend/.venv/
 /backend/env/
 /backend/.env
-/backend/.env.*.local
+/backend/.env.*
+!/backend/.env.example
 /backend/*.pyc
 /backend/*.pyo
 /backend/*.pyd
 /backend/.pytest_cache
+/.pytest_cache
