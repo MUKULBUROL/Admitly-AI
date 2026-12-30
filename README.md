@@ -1,277 +1,254 @@
-# AI Companion Video Call & Streaming Platform
+# Admitly AI
 
-A full-stack web application for real-time video calls with AI companions, featuring WebRTC peer-to-peer streaming, intelligent conversations powered by Google Gemini, voice synthesis via ElevenLabs, lifelike avatars from D-ID, and conversation memory via LangMem.
+> AI-powered college admissions consultant demo featuring Groq-powered conversational workflows, persistent student memory, structured guidance, and human-approved agent tools.
 
-## Architecture
+Adapted from [apoorvmaurya/companion](https://github.com/apoorvmaurya/companion) (MIT License) with a **Groq-first, provider-independent LLM architecture**. Gemini is **not** required.
 
-- **Frontend**: React + TypeScript + Vite + Tailwind CSS (deployed on Vercel)
-- **Backend**: Python + FastAPI + Socket.IO (deployed on Render)
-- **Database**: Supabase (PostgreSQL + Auth + Storage)
-- **AI Services**: Google Gemini, ElevenLabs, D-ID, LangMem
-- **Real-time**: WebRTC + Socket.IO for signaling
+---
 
-## Features
+## Project Overview
 
-- User authentication with Supabase Auth
-- Browse and select AI companions
-- Real-time video calls with WebRTC
-- AI-powered conversations with LangMem context retention
-- Voice synthesis for AI responses via ElevenLabs
-- D-ID animated talking avatars
-- Real-time text chat during calls
-- Call recording and playback
-- Responsive design for mobile and desktop
-- WebRTC signaling via Socket.IO
-- Row-level security for data protection
+**Problem:** Students applying to universities juggle fragmented advice across strategy, essays, research planning, test preparation, and interviews—often without continuity between sessions or safeguards around academic integrity.
 
-## Prerequisites
+**Solution:** Admitly AI demonstrates a unified, backend-mediated AI admissions consultant that:
+- Keeps every LLM API call and secret strictly on the FastAPI backend.
+- Uses **Groq API** as the primary LLM provider behind a swappable `BaseLLMProvider` interface.
+- Persists student profiles, session summaries, decisions, next actions, action plans, and essay feedback with strict per-student isolation.
+- Enforces an explicit **essay integrity policy** (coaching, structure, and reflective questions—never writing submit-ready essays).
+- Separates conversational reasoning from future autonomous browser/computer-use tools behind a human-approval queue.
+- Works cleanly in **text-only demo mode** when avatar or voice credentials are omitted.
 
-- Node.js 18+ and npm
-- Python 3.11+
-- Supabase account
-- Google Gemini API key
-- ElevenLabs API key
-- D-ID API key
-- LangMem (auto-initializes)
-- Redis instance (optional, for caching)
-- Twilio account (optional, for TURN server)
+---
 
-## Setup
+## Key Features
 
-### Frontend Setup
+- **Provider-Independent Groq Architecture** (`backend/app/ai/providers/`) with typed errors, bounded retries for transient failures only, fail-fast on `401`/`429`, and **no silent fallback to paid providers**.
+- **Five Admissions Workflows**: Strategy & action plan, Essay coaching, Research guidance, SAT/ACT prep planner, and Mock interviews.
+- **Persistent Student Memory** (SQLite local default + optional Supabase preservation) with compact context selection and session summarization.
+- **Cost & Rate-Limit Safeguards**: Token usage tracking per student, safe response caching for deterministic workflow inputs, configurable output token caps, and context character budgets.
+- **Human-Approved Agent Tool Registry**: Clearly labels `real`, `mocked`, and `planned` tools (e.g., future Claude computer-use/browser agents) with an explicit student approval queue.
+- **Independent Media Layers**: Preserves upstream D-ID avatar and ElevenLabs voice integrations when configured; includes a non-integrated `LemonSliceAvatarProvider` placeholder.
+- **Branded React Demo UI**: Interactive tabs for Consultant Chat, all 5 workflows, Profile & Memory, and Agent Tools—plus preserved legacy video-call routes.
 
-1. Navigate to the frontend directory:
+---
+
+## Architecture Overview
+
+```mermaid
+flowchart LR
+    UI["React + Vite Frontend"] -->|HTTP / Socket.IO| API["FastAPI Backend"]
+    API --> Orch["Admitly AI Orchestrator"]
+
+    subgraph Orchestration["Context, Prompts & Tools"]
+        Prompts["Workflow Prompt Builders & Integrity Policy"]
+        Ctx["Context Selection & Session Summarizer"]
+        Tools["Agent Tool Registry (real / mocked / planned)"]
+        Approvals["Human Approval Queue"]
+    end
+
+    Orch --> Prompts
+    Orch --> Ctx
+    Orch --> Tools
+    Tools --> Approvals
+    Orch --> DB["AdmitlyStore (SQLite, per-student isolation)"]
+
+    Orch --> LLM["LLM Service (Cache + Usage Logging)"]
+    LLM --> Factory["Provider Factory"]
+    Factory --> Groq["Groq Provider (Primary)"]
+    Factory -.-> Claude["Claude Provider (Optional Stub)"]
+    Factory -.-> Gemini["Gemini Provider (Optional Stub)"]
+    Groq --> GroqAPI["Groq API"]
+
+    API -.-> Avatar["Avatar Interface (D-ID / LemonSlice Planned)"]
+    API -.-> Voice["Voice Interface (ElevenLabs / Text-Only)"]
+    API -.-> Supa["Optional Supabase (Legacy Routes)"]
+```
+
+### Student Interaction Lifecycle
+
+```mermaid
+sequenceDiagram
+    actor Student
+    participant UI as React Frontend
+    participant API as FastAPI (/api/admitly)
+    participant DB as SQLite Store
+    participant Orch as Conversation Orchestrator
+    participant Groq as Groq API
+
+    Student->>UI: Send message / run workflow
+    UI->>API: POST /chat or /workflows/* (X-Student-Id)
+    API->>DB: Load isolated student profile & recent summaries
+    DB-->>Orch: Compact context within char budget
+    API->>DB: Persist user message (preserved even on 429)
+    Orch->>Groq: Request via LLMService + ProviderFactory
+    Groq-->>Orch: Completion + token usage metadata
+    Orch->>DB: Save assistant reply / action plan & usage log
+    API-->>UI: Response + provider/model/usage metadata
+    Student->>UI: Click "Summarize → Profile"
+    UI->>API: POST /sessions/{id}/summarize
+    API->>DB: Store summary, decisions & next actions on profile
+```
+
+---
+
+## Tech Stack
+
+| Layer | Technologies |
+| --- | --- |
+| **Frontend** | React 18, TypeScript, Vite, Tailwind CSS, Zustand, Socket.IO Client, Lucide React |
+| **Backend** | Python 3.12, FastAPI, Uvicorn, Python Socket.IO, Pydantic v2 |
+| **LLM** | Groq Python SDK (`groq`) primary; optional Claude/Gemini stubs |
+| **Persistence** | SQLite (local demo default) + optional Supabase (PostgreSQL/Auth/Storage) |
+| **Media (Optional)** | D-ID (existing repo integration), ElevenLabs (existing repo integration), LemonSlice (planned placeholder) |
+| **Testing** | `pytest`, `pytest-asyncio`, `httpx`, TypeScript `tsc`, Vite build |
+
+---
+
+## Five Consultant Workflows
+
+| Workflow | Endpoint | Status | Output |
+| --- | --- | --- | --- |
+| **Admissions Strategy** | `POST /api/admitly/workflows/strategy` | Implemented (Groq) | Positioning, reach/target/likely categories, timeline, saved action plan |
+| **Essay Coaching** | `POST /api/admitly/workflows/essay` | Implemented (Groq) | Strengths, weaknesses, structure blueprint, clarity tips, reflective questions (no full essay written) |
+| **Research Guidance** | `POST /api/admitly/workflows/research` | Implemented (Groq) | Methodology, public dataset ideas, coding pipeline, visualization concepts |
+| **SAT/ACT Prep** | `POST /api/admitly/workflows/test-prep` | Implemented (Groq) | Score gap assessment, topic priorities, weekly schedule, mock test checkpoints |
+| **Mock Interview** | `POST /api/admitly/workflows/mock-interview` | Implemented (Groq) | Tailored questions or answer feedback with natural follow-up question |
+
+---
+
+## Persistent Memory & Human-Approved Tools
+
+- Every student account is isolated by `student_id` (in demo mode via `X-Student-Id` selector switching between fictional students `demo-student-aarav` and `demo-student-maya`).
+- Rather than sending full historical transcripts on every turn, `ConversationOrchestrator` injects a compact student profile block, recent session summaries, and bounded recent messages (`LLM_CONTEXT_MAX_CHARS`).
+- **Tool Registry Status**:
+  - `essay_review` — **real** (Groq coaching workflow)
+  - `college_lookup` — **mocked** (local demo catalog placeholder; verify live deadlines on official university portals)
+  - `browser_research`, `deadline_verification`, `document_reading`, `research_coding`, `figure_generation`, `application_form_preparation` — **planned** (future Claude agent interfaces; consequential actions gated by student approval queue)
+
+---
+
+## Local Installation & Running
+
+### 1. Environment Configuration
+
+```bash
+cp .env.example backend/.env
+```
+
+Set your Groq credentials in `backend/.env` (never commit `.env`):
+
+```env
+LLM_PROVIDER=groq
+GROQ_API_KEY=your_groq_api_key
+GROQ_MODEL=your_supported_groq_model
+LLM_TEMPERATURE=0.5
+LLM_MAX_TOKENS=2048
+```
+
+Check models currently enabled on your Groq account once the backend is running:
+
+```bash
+curl http://localhost:8000/api/admitly/models
+```
+
+### 2. Backend Startup
+
+```bash
+cd backend
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+uvicorn main:socket_app --host 0.0.0.0 --port 8000 --reload
+```
+
+### 3. Frontend Startup
+
 ```bash
 cd frontend
-```
-
-2. Install dependencies:
-```bash
 npm install
-```
-
-3. Copy `.env.example` to `.env` and fill in your values:
-```bash
-cp .env.example .env
-```
-
-4. Start the development server:
-```bash
 npm run dev
 ```
 
-### Backend Setup
+Open `http://localhost:5173`. Interactive API docs are available at `http://localhost:8000/docs`.
 
-1. Navigate to the backend directory:
+### Demo Notes
+- No API key is needed to explore the UI, switch demo student accounts, inspect saved profiles/plans, or test the tool approval queue.
+- Live AI chat/workflow generation requires a valid `GROQ_API_KEY` and `GROQ_MODEL` in `backend/.env`.
+- Optional avatar (`DID_API_KEY`) and voice (`ELEVENLABS_API_KEY`) credentials default cleanly to text-only mode when unset.
+
+---
+
+## Key API Endpoints
+
+| Method | Endpoint | Purpose |
+| --- | --- | --- |
+| `GET` | `/api/admitly/health` | Non-secret status for LLM, avatar, voice, and DB |
+| `GET` | `/api/admitly/models` | List models available to configured Groq account |
+| `GET` / `PUT` | `/api/admitly/profile` | Read or update isolated student profile |
+| `GET` / `POST` | `/api/admitly/sessions` | List or create consultation sessions |
+| `GET` | `/api/admitly/sessions/{id}` | Retrieve session metadata and messages |
+| `POST` | `/api/admitly/sessions/{id}/summarize` | Summarize session and update profile decisions/actions |
+| `POST` | `/api/admitly/chat` | Context-aware consultant conversation |
+| `POST` | `/api/admitly/workflows/{type}` | Run `strategy`, `essay`, `research`, `test-prep`, or `mock-interview` |
+| `GET` | `/api/admitly/tools` | List tool registry (`real`/`mocked`/`planned`) & approval queue |
+| `POST` | `/api/admitly/tools/request-approval` | Queue a tool approval request |
+| `POST` | `/api/admitly/tools/approvals/{id}/decide` | Approve or reject a queued tool action |
+| `GET` | `/api/admitly/usage` | Per-student token usage and request counts |
+
+Legacy upstream routes (`/api/companions`, `/api/video/rooms`, `/api/webrtc`, `/api/did`, `/api/video/recordings`) remain preserved.
+
+---
+
+## Testing
+
+All ordinary automated tests **mock Groq calls** and consume **zero API quota**:
+
 ```bash
+# Backend unit & API tests
 cd backend
-```
+source .venv/bin/activate
+pytest -v
 
-2. Create a virtual environment:
-```bash
-python -m venv venv
-source venv/bin/activate  # On Windows: venv\Scripts\activate
-```
-
-3. Install dependencies:
-```bash
-pip install -r requirements.txt
-```
-
-4. Copy `.env.example` to `.env` and fill in your values:
-```bash
-cp .env.example .env
-```
-
-5. Start the server:
-```bash
-python main.py
-```
-
-### Database Setup
-
-Run the migration file to create all required tables:
-
-1. Go to your Supabase project dashboard
-2. Navigate to SQL Editor
-3. Copy the contents of `supabase/migrations/001_initial_schema.sql`
-4. Execute the SQL
-
-This creates the following tables with Row Level Security:
-- **profiles** - User profiles
-- **companions** - AI companion data
-- **video_rooms** - Video call rooms
-- **messages** - Chat messages
-- **call_recordings** - Recording metadata
-- **conversation_contexts** - Conversation history
-
-See `docs/architecture.md` for detailed schema documentation.
-
-## Environment Variables
-
-### Frontend (.env)
-```
-VITE_SUPABASE_URL=your_supabase_url
-VITE_SUPABASE_ANON_KEY=your_supabase_anon_key
-VITE_BACKEND_URL=http://localhost:8000
-VITE_WS_URL=http://localhost:8000
-```
-
-### Backend (.env)
-```
-SUPABASE_URL=your_supabase_url
-SUPABASE_SERVICE_KEY=your_supabase_service_key
-GEMINI_API_KEY=your_gemini_api_key
-ELEVENLABS_API_KEY=your_elevenlabs_api_key
-DID_API_KEY=your_did_api_key
-REDIS_URL=redis://localhost:6379
-TWILIO_ACCOUNT_SID=your_twilio_account_sid
-TWILIO_AUTH_TOKEN=your_twilio_auth_token
-FRONTEND_URL=http://localhost:5173
-PORT=8000
-```
-
-## Deployment
-
-### Frontend (Vercel)
-
-1. Push your code to a Git repository
-2. Import the project in Vercel
-3. Set the root directory to `frontend`
-4. Add environment variables in Vercel dashboard
-5. Deploy
-
-### Backend (Render)
-
-1. Push your code to a Git repository
-2. Create a new Web Service in Render
-3. Set the root directory to `backend`
-4. Add environment variables in Render dashboard
-5. Deploy
-
-Render will use the `render.yaml` configuration file automatically.
-
-## API Documentation
-
-Once the backend is running, visit `http://localhost:8000/docs` for interactive API documentation.
-
-## Key Endpoints
-
-### REST API
-- `GET /api/companions` - List all companions
-- `POST /api/video/rooms` - Create a video room
-- `GET /api/webrtc/config` - Get WebRTC configuration
-- `POST /api/did/streams` - Create D-ID avatar stream
-- `POST /api/video/recordings` - Upload call recording
-
-### WebSocket Events
-- `join`, `offer`, `answer`, `candidate` - WebRTC signaling
-- `chat_message` - Real-time chat
-- `end_call` - End video session
-
-## Technologies Used
-
-### Frontend
-- React 18
-- TypeScript
-- Vite
-- Tailwind CSS
-- React Router
-- Zustand (state management)
-- Socket.IO Client
-- Supabase JS Client
-- date-fns
-
-### Backend
-- FastAPI
-- Python Socket.IO
-- Supabase Python Client
-- Google Generative AI (Gemini)
-- ElevenLabs
-- D-ID
-- LangMem
-- Redis
-- Pydantic
-
-## Project Structure
-
-```
-project/
-├── frontend/
-│   ├── src/
-│   │   ├── components/    # React components
-│   │   ├── pages/         # Page components
-│   │   ├── hooks/         # Custom React hooks
-│   │   ├── services/      # API and WebSocket services
-│   │   ├── stores/        # Zustand stores
-│   │   ├── contexts/      # React contexts
-│   │   ├── types/         # TypeScript types
-│   │   └── utils/         # Utility functions
-│   └── package.json
-└── backend/
-    ├── routes/            # API routes
-    ├── services/          # Business logic services
-    ├── websocket/         # WebSocket handlers
-    ├── models/            # Pydantic models
-    ├── utils/             # Utility functions
-    ├── config/            # Configuration
-    └── requirements.txt
-```
-
-## Development
-
-### Frontend
-```bash
+# Frontend typecheck & production build
 cd frontend
-npm run dev          # Start dev server
-npm run build        # Build for production
-npm run lint         # Run linter
-npm run typecheck    # Type checking
+npm run typecheck
+npm run build
 ```
 
-### Backend
+Opt-in live Groq integration test (only when explicitly authorized with a real key):
+
 ```bash
-cd backend
-python main.py    # Start dev server
+RUN_GROQ_INTEGRATION=1 pytest -v tests/test_api_endpoints.py -k test_live_groq_integration
 ```
 
-## License
+---
 
-MIT
+## Security Considerations
+
+- All provider keys live exclusively in backend environment variables and are never sent to the frontend.
+- Logs record model ID, latency, status, token counts, and error class names—never API keys or student essay/chat text.
+- `.gitignore` excludes `.env*` (except `.env.example`), `.venv`, `node_modules`, build artifacts, private keys, and runtime SQLite databases (`*.db`, `backend/data/`).
+- Demo mode uses `X-Student-Id` for local account isolation; **production deployments must enforce Supabase JWT authentication and Row Level Security**.
+
+---
+
+## Known Limitations & Future Improvements
+
+- See [docs/KNOWN_LIMITATIONS.md](docs/KNOWN_LIMITATIONS.md) and [docs/FEATURE_VERIFICATION.md](docs/FEATURE_VERIFICATION.md).
+- **Planned:** verified live admissions deadline lookup, LemonSlice avatar integration, ElevenLabs voice-cloned consultation flow with consent tracking, and Claude-powered browser/computer-use agent execution behind approval gates.
+
+---
 
 ## Documentation
 
-- **[Architecture Documentation](docs/architecture.md)** - Detailed system architecture, data flows, and technical specifications
-- **[Setup Guide](docs/SETUP.md)** - Comprehensive setup and deployment instructions
-- **[API Documentation](http://localhost:8000/docs)** - Interactive API docs (when backend is running)
+- [AI Architecture](docs/AI_ARCHITECTURE.md)
+- [Groq Integration Guide](docs/GROQ_INTEGRATION.md)
+- [Feature Verification Matrix](docs/FEATURE_VERIFICATION.md)
+- [Known Limitations](docs/KNOWN_LIMITATIONS.md)
+- [Third-Party Notices](THIRD_PARTY_NOTICES.md)
 
-## Recent Improvements
+---
 
-### LangMem Integration
-- Conversation memory across sessions
-- Context-aware AI responses
-- User interaction history tracking
+## Open-Source Attribution & License
 
-### D-ID Avatar Streaming
-- Real-time animated talking avatars
-- WebRTC-based avatar streaming
-- Text-to-avatar speech synthesis
-
-### Enhanced Security
-- Row Level Security on all tables
-- JWT-based authentication
-- Secure WebSocket connections
-- Environment-specific configurations
-
-### Improved Architecture
-- Modular service layer
-- Proper error handling
-- Production-ready configuration
-- Comprehensive documentation
-
-## Support
-
-For issues and questions:
-1. Check the documentation in `docs/`
-2. Review the setup guide
-3. Open an issue on the repository
+Adapted from [apoorvmaurya/companion](https://github.com/apoorvmaurya/companion) (declared MIT License in upstream `README.md`). See [LICENSE](LICENSE) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for full attribution of inherited vs. added components.
